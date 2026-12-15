@@ -1,0 +1,66 @@
+name: LMU Bibliothek
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Was tun?'
+        type: choice
+        required: true
+        default: 'test'
+        options:
+          - test
+          - book
+          - checkin
+          - checkin-1
+          - checkin-2
+
+concurrency:
+  group: lmu-${{ inputs.action }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: ${{ inputs.action }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+
+    steps:
+      # Holt immer die aktuelle Programmversion aus dem Original-Repo,
+      # damit Korrekturen automatisch bei allen ankommen.
+      - name: Programm laden
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ vars.UPSTREAM_REPO || 'emilanonym/lmu-buchung-shared' }}
+
+      - name: Python einrichten
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Abhaengigkeiten installieren
+        run: |
+          pip install -r requirements.txt
+          for i in 1 2 3; do python -m playwright install chromium --with-deps && break; echo "Erneuter Versuch in 20s"; sleep 20; done
+          sudo apt-get install -y xvfb
+
+      - name: Ausfuehren
+        env:
+          ACTION:            ${{ inputs.action }}
+          ANNY_EMAIL:        ${{ secrets.ANNY_EMAIL }}
+          ANNY_PASSWORD:     ${{ secrets.ANNY_PASSWORD }}
+          ANNY_RESOURCE_URL: ${{ secrets.ANNY_RESOURCE_URL }}
+          SEAT_KEYWORDS:     ${{ secrets.SEAT_KEYWORDS }}
+          SLOTS:             ${{ secrets.SLOTS }}
+          WEEKDAYS:          ${{ secrets.WEEKDAYS }}
+          ADVANCE_DAYS:      ${{ secrets.ADVANCE_DAYS }}
+          HEADLESS:          "false"
+        run: xvfb-run -a python book_seat.py
+
+      - name: Screenshots hochladen (bei Fehler)
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: screenshots-${{ inputs.action }}
+          path: "*.png"
+          retention-days: 3
